@@ -8,7 +8,8 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useAuth } from '@/hooks/useAuth';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Loader2, Eye, EyeOff, ChevronDown, ImageUp } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { api } from '@/api/axios';
 import { updateProfileSchema, changePasswordSchema, type UpdateProfileInput, type ChangePasswordInput } from '@/utils/validation';
 import { toastHelpers } from '@/hooks/useToast';
 
@@ -64,8 +65,26 @@ export function ProfilePage() {
     resolver: zodResolver(updateProfileSchema),
     defaultValues: {
       name: user?.name || '',
+      username: user?.username || '',
+      ensName: user?.ensName || '',
+      ensDomain: user?.ensDomain || '.eth',
+      walletAlias: user?.walletAlias || '',
+      avatarUrl: user?.avatarUrl || '',
     },
   });
+
+  useEffect(() => {
+    if (user) {
+      profileForm.reset({
+        name: user.name || '',
+        username: user.username || '',
+        ensName: user.ensName || '',
+        ensDomain: user.ensDomain || '.eth',
+        walletAlias: user.walletAlias || '',
+        avatarUrl: user.avatarUrl || '',
+      });
+    }
+  }, [user, profileForm]);
 
   // Password form
   const passwordForm = useForm<ChangePasswordInput>({
@@ -91,7 +110,7 @@ export function ProfilePage() {
     }
   };
 
-  const handleAvatarChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAvatarChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
       const reader = new FileReader();
@@ -99,7 +118,16 @@ export function ProfilePage() {
         setAvatarPreview(event.target?.result as string);
       };
       reader.readAsDataURL(file);
-      // In real app, upload to server
+      try {
+        const res = await api.post<{ avatarUrl: string }>('/profile/avatar');
+        if (res.data?.avatarUrl) {
+          profileForm.setValue('avatarUrl', res.data.avatarUrl);
+          await updateProfile({ avatarUrl: res.data.avatarUrl });
+          toastHelpers.success('Avatar atualizado');
+        }
+      } catch {
+        toastHelpers.error('Falha ao enviar avatar');
+      }
     }
   };
 
@@ -126,14 +154,20 @@ export function ProfilePage() {
             </div>
             <div>
               <label htmlFor="walletAlias" className={labelClass}>Apelido da carteira<Required /></label>
-              <input id="walletAlias" className={fieldClass} />
+              <input id="walletAlias" className={fieldClass} disabled={authLoading} {...profileForm.register('walletAlias')} />
+              {profileForm.formState.errors.walletAlias && (
+                <p className="mt-1 text-xs text-error" role="alert">{profileForm.formState.errors.walletAlias.message}</p>
+              )}
             </div>
           </div>
 
           <div className="space-y-6">
             <div>
               <label htmlFor="username" className={labelClass}>Nome de usuário<Required /></label>
-              <input id="username" className={fieldClass} />
+              <input id="username" className={fieldClass} disabled={authLoading} {...profileForm.register('username')} />
+              {profileForm.formState.errors.username && (
+                <p className="mt-1 text-xs text-error" role="alert">{profileForm.formState.errors.username.message}</p>
+              )}
             </div>
             <div>
               <label htmlFor="ens" className={labelClass}>Nome ENS<Required /></label>
@@ -142,14 +176,18 @@ export function ProfilePage() {
                   <select
                     aria-label="Domínio ENS"
                     className={`${fieldClass} appearance-none pr-6`}
-                    defaultValue=".eth"
+                    disabled={authLoading}
+                    {...profileForm.register('ensDomain')}
                   >
                     <option value=".eth">.eth</option>
                   </select>
                   <ChevronDown className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 h-3 w-3 text-text-primary" />
                 </div>
-                <input id="ens" className={fieldClass} />
+                <input id="ens" className={fieldClass} disabled={authLoading} {...profileForm.register('ensName')} />
               </div>
+              {profileForm.formState.errors.ensName && (
+                <p className="mt-1 text-xs text-error" role="alert">{profileForm.formState.errors.ensName.message}</p>
+              )}
             </div>
             <div>
               <span className={labelClass}>Avatar</span>

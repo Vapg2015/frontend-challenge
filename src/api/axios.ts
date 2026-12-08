@@ -27,7 +27,8 @@ export const setAuthTokens = (tokens: AuthTokens) => {
   accessToken = tokens.accessToken;
   refreshToken = tokens.refreshToken;
   if (typeof window !== 'undefined') {
-    localStorage.setItem('auth_tokens', JSON.stringify(tokens));
+    const expiresAt = Date.now() + tokens.expiresIn * 1000;
+    localStorage.setItem('auth_tokens', JSON.stringify({ ...tokens, expiresAt }));
   }
 };
 
@@ -70,8 +71,8 @@ export const clearAuthTokens = () => {
   }
 };
 
-export const isTokenExpired = (tokens: AuthTokens): boolean => {
-  const expiryTime = Date.now() + tokens.expiresIn * 1000;
+export const isTokenExpired = (tokens: AuthTokens & { expiresAt?: number }): boolean => {
+  const expiryTime = tokens.expiresAt ?? (Date.now() + tokens.expiresIn * 1000);
   return Date.now() >= expiryTime - 60000; // Refresh 1 minute before expiry
 };
 
@@ -146,10 +147,12 @@ const createApiClient = (): AxiosInstance => {
           }
           return client(originalRequest);
         } catch (refreshError) {
-          // Refresh failed - clear tokens and redirect to login
+          // Refresh failed - clear tokens and notify AuthProvider (avoid hard reload / login loop)
           clearAuthTokens();
-          if (typeof window !== 'undefined') {
-            window.location.href = '/auth/login?redirect=' + encodeURIComponent(window.location.pathname);
+          if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/auth/')) {
+            window.dispatchEvent(new CustomEvent('auth:session-expired', {
+              detail: { redirect: window.location.pathname + window.location.search },
+            }));
           }
           return Promise.reject(refreshError);
         }

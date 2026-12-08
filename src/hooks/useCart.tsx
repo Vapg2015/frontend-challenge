@@ -3,10 +3,11 @@
  * Manages cart state with persistence, optimistic updates, and synchronization
  */
 
-import { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback, useRef, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/axios';
 import { queryKeys, optimisticHelpers } from '../api/queryClient';
+import { useOptionalAuth } from './useAuth';
 import type { Cart, CartItem, AddToCartRequest, QuoteResponse, QuoteRequest } from '../api/contracts';
 import { generateIdempotencyKey } from '../utils/idempotency';
 
@@ -101,8 +102,12 @@ interface CartProviderProps {
 
 export const CartProvider = ({ children }: CartProviderProps) => {
   const queryClient = useQueryClient();
+  const auth = useOptionalAuth();
+  const userId = auth?.user?.id;
   const [localCart, setLocalCart] = useState<Cart | null>(null);
   const [hydrated, setHydrated] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const syncedUserRef = useRef<string | null>(null);
 
   // ============================================
   // Hydrate from localStorage on mount
@@ -121,14 +126,28 @@ export const CartProvider = ({ children }: CartProviderProps) => {
   // ============================================
 
   const { data: serverCart, isLoading: isServerCartLoading, refetch: refetchServerCart } = useQuery({
-    queryKey: queryKeys.cart(),
+    queryKey: queryKeys.cart(userId),
     queryFn: async () => {
       const res = await api.get<Cart>('/cart');
       return res.data;
     },
-    enabled: false, // Only enable when authenticated
+    enabled: !!userId,
     staleTime: 10_000,
   });
+
+  // Sync local guest cart to server once upon login
+  useEffect(() => {
+    if (!hydrated || !userId || syncedUserRef.current === userId) return;
+    syncedUserRef.current = userId;
+    if (localCart && localCart.items.length > 0) {
+      syncCartToServer(localCart).then((synced) => {
+        if (synced) {
+          queryClient.setQueryData(queryKeys.cart(userId), synced);
+          setLocalCart(synced);
+        }
+      });
+    }
+  }, [hydrated, userId, localCart, queryClient]);
 
   // ============================================
   // Mutations
@@ -137,16 +156,12 @@ export const CartProvider = ({ children }: CartProviderProps) => {
   const addItemMutation = useMutation({
     mutationFn: (data: AddToCartRequest) => api.post<Cart>('/cart/items', data),
     onMutate: async (newItem) => {
-      // Cancel outgoing refetches
-      await queryClient.cancelQueries({ queryKey: queryKeys.cart() });
+      setErrorMessage(null);
+      await queryClient.cancelQueries({ queryKey: queryKeys.cart(userId) });
+      const previousCart = queryClient.getQueryData<Cart>(queryKeys.cart(userId));
 
-      // Snapshot previous value
-      const previousCart = queryClient.getQueryData<Cart>(queryKeys.cart());
-
-      // Optimistic update
       optimisticHelpers.updateCart(queryClient, (old: Cart | undefined) => {
         if (!old) return old;
-        // Check if item already exists
         const existingItemIndex = old.items.findIndex((item) => item.nftId === newItem.nftId);
         let newItems: CartItem[];
 
@@ -157,8 +172,6 @@ export const CartProvider = ({ children }: CartProviderProps) => {
             quantity: newItems[existingItemIndex].quantity + newItem.quantity,
           };
         } else {
-          // This would need the NFT data - in reality we'd fetch it
-          // For now, we'll let the server handle it
           return old;
         }
 
@@ -168,22 +181,25 @@ export const CartProvider = ({ children }: CartProviderProps) => {
           itemCount: newItems.reduce((sum, item) => sum + item.quantity, 0),
           updatedAt: new Date().toISOString(),
         };
-      });
+      }, userId);
 
       return { previousCart };
     },
-    onError: (_err, _newItem, context) => {
+    onError: (err: any, _newItem, context) => {
+      setErrorMessage(err?.response?.data?.message || err?.message || 'Failed to add item to cart');
       if (context?.previousCart) {
-        queryClient.setQueryData(queryKeys.cart(), context.previousCart);
+        queryClient.setQueryData(queryKeys.cart(userId), context.previousCart);
       }
     },
     onSuccess: (response) => {
-      queryClient.setQueryData(queryKeys.cart(), response.data);
+      queryClient.setQueryData(queryKeys.cart(userId), response.data);
       saveCartToStorage(response.data);
       setLocalCart(response.data);
     },
     onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.cart() });
+      if (userId) {
+        queryClient.invalidateQueries({ queryKey: queryKeys.cart(userId) });
+      }
     },
   });
 
@@ -191,8 +207,9 @@ export const CartProvider = ({ children }: CartProviderProps) => {
     mutationFn: ({ itemId, quantity }: { itemId: string; quantity: number }) =>
       api.patch<Cart>(`/cart/items/${itemId}`, { quantity }),
     onMutate: async ({ itemId, quantity }) => {
-      await queryClient.cancelQueries({ queryKey: queryKeys.cart() });
-      const previousCart = queryClient.getQueryData<Cart>(queryKeys.cart());
+      setErrorMessage(null);
+      await queryClient.cancelQueries({ queryKey: queryKeys.cart(userId) });
+      const previousCart = queryClient.getQueryData<Cart>(queryKeys.cart(userId));
 
       optimisticHelpers.updateCart(queryClient, (old: Cart | undefined) => {
         if (!old) return old;
@@ -206,17 +223,18 @@ export const CartProvider = ({ children }: CartProviderProps) => {
           itemCount: newItems.reduce((sum, item) => sum + item.quantity, 0),
           updatedAt: new Date().toISOString(),
         };
-      });
+      }, userId);
 
       return { previousCart };
     },
-    onError: (_err, _variables, context) => {
+    onError: (err: any, _variables, context) => {
+      setErrorMessage(err?.response?.data?.message || err?.message || 'Failed to update quantity');
       if (context?.previousCart) {
-        queryClient.setQueryData(queryKeys.cart(), context.previousCart);
+        queryClient.setQueryData(queryKeys.cart(userId), context.previousCart);
       }
     },
     onSuccess: (response) => {
-      queryClient.setQueryData(queryKeys.cart(), response.data);
+      queryClient.setQueryData(queryKeys.cart(userId), response.data);
       saveCartToStorage(response.data);
       setLocalCart(response.data);
     },
@@ -225,8 +243,9 @@ export const CartProvider = ({ children }: CartProviderProps) => {
   const removeItemMutation = useMutation({
     mutationFn: (itemId: string) => api.delete<Cart>(`/cart/items/${itemId}`),
     onMutate: async (itemId) => {
-      await queryClient.cancelQueries({ queryKey: queryKeys.cart() });
-      const previousCart = queryClient.getQueryData<Cart>(queryKeys.cart());
+      setErrorMessage(null);
+      await queryClient.cancelQueries({ queryKey: queryKeys.cart(userId) });
+      const previousCart = queryClient.getQueryData<Cart>(queryKeys.cart(userId));
 
       optimisticHelpers.updateCart(queryClient, (old: Cart | undefined) => {
         if (!old) return old;
@@ -237,17 +256,18 @@ export const CartProvider = ({ children }: CartProviderProps) => {
           itemCount: newItems.reduce((sum, item) => sum + item.quantity, 0),
           updatedAt: new Date().toISOString(),
         };
-      });
+      }, userId);
 
       return { previousCart };
     },
-    onError: (_err, _itemId, context) => {
+    onError: (err: any, _itemId, context) => {
+      setErrorMessage(err?.response?.data?.message || err?.message || 'Failed to remove item');
       if (context?.previousCart) {
-        queryClient.setQueryData(queryKeys.cart(), context.previousCart);
+        queryClient.setQueryData(queryKeys.cart(userId), context.previousCart);
       }
     },
     onSuccess: (response) => {
-      queryClient.setQueryData(queryKeys.cart(), response.data);
+      queryClient.setQueryData(queryKeys.cart(userId), response.data);
       saveCartToStorage(response.data);
       setLocalCart(response.data);
     },
@@ -256,27 +276,39 @@ export const CartProvider = ({ children }: CartProviderProps) => {
   const applyCouponMutation = useMutation({
     mutationFn: (code: string) => api.post<Cart>('/cart/coupon', { code }),
     onSuccess: (response) => {
-      queryClient.setQueryData(queryKeys.cart(), response.data);
+      setErrorMessage(null);
+      queryClient.setQueryData(queryKeys.cart(userId), response.data);
       saveCartToStorage(response.data);
       setLocalCart(response.data);
+    },
+    onError: (err: any) => {
+      setErrorMessage(err?.response?.data?.message || err?.message || 'Failed to apply coupon');
     },
   });
 
   const removeCouponMutation = useMutation({
     mutationFn: () => api.delete<Cart>('/cart/coupon'),
     onSuccess: (response) => {
-      queryClient.setQueryData(queryKeys.cart(), response.data);
+      setErrorMessage(null);
+      queryClient.setQueryData(queryKeys.cart(userId), response.data);
       saveCartToStorage(response.data);
       setLocalCart(response.data);
+    },
+    onError: (err: any) => {
+      setErrorMessage(err?.response?.data?.message || err?.message || 'Failed to remove coupon');
     },
   });
 
   const clearCartMutation = useMutation({
     mutationFn: () => api.delete<Cart>('/cart'),
     onSuccess: () => {
-      queryClient.setQueryData(queryKeys.cart(), null);
+      setErrorMessage(null);
+      queryClient.setQueryData(queryKeys.cart(userId), null);
       clearCartStorage();
       setLocalCart(null);
+    },
+    onError: (err: any) => {
+      setErrorMessage(err?.response?.data?.message || err?.message || 'Failed to clear cart');
     },
   });
 
@@ -369,7 +401,7 @@ export const CartProvider = ({ children }: CartProviderProps) => {
   }, [refetchServerCart]);
 
   const clearError = useCallback(() => {
-    // Clear any error state if needed
+    setErrorMessage(null);
   }, []);
 
   // ============================================
@@ -392,7 +424,7 @@ export const CartProvider = ({ children }: CartProviderProps) => {
       value={{
         cart,
         isLoading: !hydrated || isServerCartLoading,
-        error: null,
+        error: errorMessage,
         addItem,
         updateQuantity,
         removeItem,

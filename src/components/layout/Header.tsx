@@ -102,16 +102,16 @@ export function Header() {
                   </DropdownMenuLabel>
                   <DropdownMenuSeparator className="bg-border-soft" />
                   <DropdownMenuItem asChild className="hover:bg-surface-raised focus:bg-surface-raised cursor-pointer">
-                    <a href="/account/profile" className="flex w-full items-center justify-between">
+                    <Link to="/account/profile" className="flex w-full items-center justify-between">
                       <User className="mr-2 h-4 w-4" />
                       Meu perfil
-                    </a>
+                    </Link>
                   </DropdownMenuItem>
                   <DropdownMenuItem asChild className="hover:bg-surface-raised focus:bg-surface-raised cursor-pointer">
-                    <a href="/account/wallets" className="flex w-full items-center justify-between">
+                    <Link to="/account/wallets" className="flex w-full items-center justify-between">
                       <Wallet className="mr-2 h-4 w-4" />
                       Carteiras
-                    </a>
+                    </Link>
                   </DropdownMenuItem>
                   <DropdownMenuSeparator className="bg-border-soft" />
                   <DropdownMenuItem onClick={handleLogout} className="text-error focus:text-error hover:bg-surface-raised focus:bg-surface-raised cursor-pointer">
@@ -167,9 +167,9 @@ export function Header() {
               <a href="/#rankings" className="px-3 py-2 text-text-secondary hover:text-text-primary hover:bg-background rounded-lg transition-colors" onClick={() => setMobileMenuOpen(false)}>
                 Rankings
               </a>
-              <a href="/favorites" className="px-3 py-2 text-text-secondary hover:text-text-primary hover:bg-background rounded-lg transition-colors" onClick={() => setMobileMenuOpen(false)}>
-                Favorites
-              </a>
+              <Link to="/cart" className="px-3 py-2 text-text-secondary hover:text-text-primary hover:bg-background rounded-lg transition-colors" onClick={() => setMobileMenuOpen(false)}>
+                Cart
+              </Link>
               {isAuthenticated ? (
                 <>
                   <Link to="/account/profile" className="px-3 py-2 text-text-secondary hover:text-text-primary hover:bg-background rounded-lg transition-colors" onClick={() => setMobileMenuOpen(false)}>

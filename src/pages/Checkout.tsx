@@ -29,7 +29,7 @@ function Required() {
 
 export function CheckoutPage() {
   const navigate = useNavigate();
-  const { cart, getQuote, isEmpty } = useCart();
+  const { cart, getQuote, isEmpty, isLoading: cartLoading } = useCart();
   const { user } = useAuth();
   const [quote, setQuote] = useState<QuoteResponse | null>(null);
   const [collectorInfo, setCollectorInfo] = useState<CollectorInfo>({
@@ -166,6 +166,15 @@ export function CheckoutPage() {
       // Error handled by mutation
     }
   };
+
+  if (cartLoading) {
+    return (
+      <div className="container mx-auto px-4 py-16 text-center text-text-muted">
+        <Loader2 className="h-6 w-6 animate-spin mx-auto mb-2" />
+        Carregando checkout...
+      </div>
+    );
+  }
 
   if (isEmpty && !submitting) {
     return <Navigate to="/cart" replace />;

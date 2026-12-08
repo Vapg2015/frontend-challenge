@@ -151,7 +151,7 @@ export const authHandlers = [
 
       // Create session
       const accessToken = `user_${newUser.id}`;
-      const refreshToken = `refresh_${Date.now()}_${Math.random().toString(36).substring(7)}`;
+      const refreshToken = `refresh_${newUser.id}_${Date.now()}_${Math.random().toString(36).substring(7)}`;
       store.createSession(newUser.id, accessToken, refreshToken);
 
       const session: Session = {
@@ -179,7 +179,7 @@ export const authHandlers = [
       // In real app, you'd verify password hash
 
       const accessToken = `user_${user.id}`;
-      const refreshToken = `refresh_${Date.now()}_${Math.random().toString(36).substring(7)}`;
+      const refreshToken = `refresh_${user.id}_${Date.now()}_${Math.random().toString(36).substring(7)}`;
       store.createSession(user.id, accessToken, refreshToken);
 
       const session: Session = {
@@ -234,12 +234,15 @@ export const authHandlers = [
         return createErrorResponse(401, 'INVALID_TOKEN', 'Refresh token required');
       }
 
-      // In mock, any refresh token works
-      // Extract user ID from refresh token or find by token
-      const user = store.getUsers()[0]; // Simplified
+      // Extract user ID from refresh token format: refresh_<userId>_<timestamp>_<rand>
+      const matchedUser = store.getUsers().find((u) => body.refreshToken.startsWith(`refresh_${u.id}_`));
+      const user = matchedUser || store.getUsers()[0];
+      if (!user) {
+        return createErrorResponse(401, 'INVALID_TOKEN', 'Invalid refresh token');
+      }
 
       const accessToken = `user_${user.id}`;
-      const newRefreshToken = `refresh_${Date.now()}_${Math.random().toString(36).substring(7)}`;
+      const newRefreshToken = `refresh_${user.id}_${Date.now()}_${Math.random().toString(36).substring(7)}`;
 
       return {
         accessToken,
@@ -474,7 +477,7 @@ export const favoritesHandlers = [
         });
       }
 
-      return { success: true };
+      return { success: true, nftId };
     });
   }),
 ];
@@ -744,8 +747,7 @@ export const orderHandlers = [
       // Check idempotency key
       const existingOrder = store.getOrderByIdempotencyKey(body.idempotencyKey);
       if (existingOrder) {
-        // Return existing order if same content
-        const isSameContent = JSON.stringify(existingOrder.items) === JSON.stringify(body.quoteId); // Simplified
+        const isSameContent = existingOrder.quote.quoteId === body.quoteId;
         if (isSameContent) {
           return existingOrder;
         }

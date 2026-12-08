@@ -1,22 +1,31 @@
-import { useParams, Link } from '@tanstack/react-router';
+import { useParams, useSearch, useNavigate, Link } from '@tanstack/react-router';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { useCart } from '@/hooks/useCart';
 import { useFavorites } from '@/hooks/useFavorites';
 import { Button } from '@/components/ui/button';
-import { formatETH } from '@/utils/format';
+import { formatETH, formatAddress } from '@/utils/format';
 import { api } from '@/api/axios';
 import { queryKeys, invalidationHelpers, queryClient } from '@/api/queryClient';
 import { Heart, Mail, Minus, Plus, Search, Loader2 } from 'lucide-react';
 import { useState } from 'react';
 import { useNFTRealTime } from '@/hooks/useSocket';
+import { toastHelpers } from '@/hooks/useToast';
 import type { NFT } from '@/api/contracts';
+import artwork04 from '@/assets/NFT Artwork 04.svg';
+import artwork05 from '@/assets/NFT Artwork 05.svg';
+import artwork06 from '@/assets/NFT Artwork 06.svg';
+import artwork08 from '@/assets/NFT Artwork 08.svg';
 
 export function NFTDetailPage() {
   const { id } = useParams({ from: '/nft/$id' });
+  const search = useSearch({ from: '/nft/$id' });
+  const navigate = useNavigate();
   const { addItem, isLoading: cartLoading } = useCart();
   const { isFavorite, toggleFavorite } = useFavorites();
   const [quantity, setQuantity] = useState(1);
-  const [activeTab, setActiveTab] = useState<'details' | 'reviews'>('details');
+  const [activeTab, setActiveTab] = useState<'details' | 'reviews'>(
+    search.tab === 'reviews' ? 'reviews' : 'details'
+  );
   const [activeImage, setActiveImage] = useState(0);
 
   useNFTRealTime(id, () => {
@@ -40,7 +49,21 @@ export function NFTDetailPage() {
 
   const handleAddToCart = async () => {
     if (!nft || quantity > maxQuantity) return;
-    await addToCartMutation.mutateAsync();
+    try {
+      await addToCartMutation.mutateAsync();
+      toastHelpers.success(`${nft.name} adicionado ao carrinho`);
+    } catch (err: any) {
+      toastHelpers.error(err?.response?.data?.message || 'Falha ao adicionar ao carrinho');
+    }
+  };
+
+  const handleToggleFavorite = async () => {
+    if (!nft) return;
+    try {
+      await toggleFavorite(nft.id);
+    } catch (err: any) {
+      toastHelpers.error(err?.response?.data?.message || 'Faça login para favoritar NFTs');
+    }
   };
 
   if (isLoading) {
@@ -100,17 +123,16 @@ export function NFTDetailPage() {
           <div className="space-y-2">
             <h3 className="font-bold text-sm text-text-primary">Sobre este NFT:</h3>
             <p className="text-sm text-text-muted leading-relaxed">
-              Um colecionável digital finalizado à mão da coleção Kurio Editions, verificado na Ethereum, com arte desbloqueável e acesso para colecionadores.
+              {nft.description}
             </p>
           </div>
 
           <div className="space-y-3">
             <h3 className="font-bold text-sm text-text-primary">Edição:</h3>
             <div className="flex gap-2">
-              <span className="text-xs font-bold px-3 py-1.5 rounded-full border border-border-soft text-text-muted">1/1</span>
-              <span className="text-xs font-bold px-3 py-1.5 rounded-full border border-border-soft text-text-muted">1/10</span>
-              <span className="text-xs font-bold px-3 py-1.5 rounded-full border border-amber text-amber">1/50</span>
-              <span className="text-xs font-bold px-3 py-1.5 rounded-full border border-border-soft text-text-muted">ABERTA</span>
+              <span className="text-xs font-bold px-3 py-1.5 rounded-full border border-amber text-amber">
+                {nft.edition.available} / {nft.edition.total} disponíveis
+              </span>
             </div>
           </div>
 
@@ -145,7 +167,7 @@ export function NFTDetailPage() {
             <Button 
               variant="outline" 
               className="h-10 px-5 rounded-sm font-medium text-xs border-border-soft text-text-primary hover:bg-amber/10 transition-colors flex gap-2"
-              onClick={() => toggleFavorite(nft.id)}
+              onClick={handleToggleFavorite}
             >
               <Heart className={`w-5 h-5 ${favoriteStatus ? 'fill-current' : ''}`} />
               Favoritar
@@ -174,13 +196,19 @@ export function NFTDetailPage() {
         <div className="flex gap-8 mb-8 border-b border-border-soft">
           <button 
             className={`pb-4 font-bold text-sm transition-colors ${activeTab === 'details' ? 'text-amber border-b-2 border-amber' : 'text-text-muted hover:text-text-primary'}`}
-            onClick={() => setActiveTab('details')}
+            onClick={() => {
+              setActiveTab('details');
+              navigate({ to: '/nft/$id', params: { id }, search: { tab: 'details' }, replace: true });
+            }}
           >
             Detalhes do NFT
           </button>
           <button 
             className={`pb-4 font-bold text-sm transition-colors ${activeTab === 'reviews' ? 'text-amber border-b-2 border-amber' : 'text-text-muted hover:text-text-primary'}`}
-            onClick={() => setActiveTab('reviews')}
+            onClick={() => {
+              setActiveTab('reviews');
+              navigate({ to: '/nft/$id', params: { id }, search: { tab: 'reviews' }, replace: true });
+            }}
           >
             Avaliações de colecionadores (19)
           </button>
@@ -189,8 +217,8 @@ export function NFTDetailPage() {
         <div className="text-sm text-text-muted space-y-6 max-w-4xl leading-relaxed">
           {activeTab === 'details' ? (
             <>
-              <p>Emerald Ape #{nft.tokenId || '042'} é uma obra digital 1/50 finalizada à mão da coleção Kurio Editions. Cada atributo fica armazenado nos metadados do token e verificado na Ethereum. A obra explora identidade, movimento e luz em um mundo digital sem fronteiras.</p>
-              <p>A propriedade inclui a arte em alta resolução, lançamentos exclusivos para colecionadores e um registro permanente de procedência registrada na rede. Nova Sato recebe 5% de direitos autorais nas vendas secundárias, apoiando novos trabalhos e lançamentos da comunidade.</p>
+              <p>{nft.name} #{nft.tokenId} é uma obra digital da coleção {nft.collection.name}. {nft.description}</p>
+              <p>A propriedade inclui a arte em alta resolução e um registro permanente de procedência na rede. {nft.creator.name} recebe {(nft.royalty.basisPoints / 100).toFixed(1)}% de direitos autorais nas vendas secundárias.</p>
               
               <div>
                 <h4 className="font-bold text-text-primary mb-1">Rede:</h4>
@@ -199,12 +227,12 @@ export function NFTDetailPage() {
 
               <div>
                 <h4 className="font-bold text-text-primary mb-1">Contrato:</h4>
-                <p>Direitos autorais do criador: 5% nas vendas secundárias, pagos automaticamente pelos mercados compatíveis.</p>
+                <p>Direitos autorais do criador: {(nft.royalty.basisPoints / 100).toFixed(1)}% nas vendas secundárias, pagos automaticamente pelos mercados compatíveis.</p>
               </div>
 
               <div>
                 <h4 className="font-bold text-text-primary mb-1">Direitos autorais:</h4>
-                <p>0x7A42...19E8 • Contrato inteligente ERC-721 verificado.</p>
+                <p>{formatAddress(nft.contractAddress)} • Contrato inteligente ERC-721 verificado.</p>
               </div>
             </>
           ) : (
@@ -218,11 +246,11 @@ export function NFTDetailPage() {
         <h3 className="text-amber font-bold text-sm mb-6 pb-2 border-b border-border-soft">Mais desta coleção</h3>
         <div className="grid grid-cols-2 md:grid-cols-5 gap-6">
           {[
-            { id: 118, name: "Cosmic Bloom", price: "1.29 ETH", img: "/src/assets/NFT Artwork 05.svg" },
-            { id: 314, name: "Violet Nomad", price: "1.39 ETH", img: "/src/assets/NFT Artwork 04.svg" },
-            { id: 808, name: "Ivory Baron", price: "1.79 ETH", img: "/src/assets/NFT Artwork 08.svg" },
-            { id: 287, name: "Golden Beat", price: "0.99 ETH", img: "/src/assets/NFT Artwork 06.svg" },
-            { id: 160, name: "Golden Signal", price: "0.39 ETH", img: "/src/assets/NFT Artwork 06.svg" }
+            { id: 118, name: "Cosmic Bloom", price: "1.29 ETH", img: artwork05 },
+            { id: 314, name: "Violet Nomad", price: "1.39 ETH", img: artwork04 },
+            { id: 808, name: "Ivory Baron", price: "1.79 ETH", img: artwork08 },
+            { id: 287, name: "Golden Beat", price: "0.99 ETH", img: artwork06 },
+            { id: 160, name: "Golden Signal", price: "0.39 ETH", img: artwork06 }
           ].map((mock, i) => (
              <div key={i} className="bg-transparent space-y-3">
                <div className="aspect-square bg-surface-card p-3 overflow-hidden">

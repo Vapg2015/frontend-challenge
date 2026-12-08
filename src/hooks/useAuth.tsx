@@ -107,6 +107,18 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
     initializeSession();
   }, [initializeSession]);
 
+  useEffect(() => {
+    const handleExpired = (e: Event) => {
+      const detail = (e as CustomEvent<{ redirect?: string }>).detail;
+      setSession(null);
+      setUser(null);
+      invalidationHelpers.clearAll(getQueryClient());
+      navigate({ to: '/auth/login', search: { redirect: detail?.redirect || '/' }, replace: true });
+    };
+    window.addEventListener('auth:session-expired', handleExpired);
+    return () => window.removeEventListener('auth:session-expired', handleExpired);
+  }, [navigate]);
+
   // ============================================
   // Token Expiry Check
   // ============================================
@@ -320,7 +332,7 @@ export const useAuth = (): AuthContextType => {
 // Protected Route Helper
 // ============================================
 
-export const requireAuth = () => {
+export const useRequireAuth = () => {
   const { isAuthenticated, isLoading } = useAuth();
 
   if (isLoading) {

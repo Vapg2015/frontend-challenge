@@ -1,10 +1,19 @@
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearch, Outlet } from '@tanstack/react-router';
 import { Button } from '@/components/ui/button';
 import { api } from '@/api/axios';
 import { queryKeys } from '@/api/queryClient';
 import type { NFTListParams, PaginatedResponse, NFT, Collection } from '@/api/contracts';
-import { formatETH } from '@/utils/format';
+import { formatETH, formatUSD } from '@/utils/format';
+import artwork03 from '@/assets/NFT Artwork 03.svg';
+import artwork04 from '@/assets/NFT Artwork 04.svg';
+import artwork06 from '@/assets/NFT Artwork 06.svg';
+import artwork07 from '@/assets/NFT Artwork 07.svg';
+import artwork08 from '@/assets/NFT Artwork 08.svg';
+import collection01 from '@/assets/NFT Collection Artwork 01.svg';
+import collection06 from '@/assets/NFT Collection Artwork 06.svg';
+import imageFallback from '@/assets/Image.svg';
 
 export function HomePage() {
   const search = useSearch({ strict: false }) as any;
@@ -32,13 +41,25 @@ export function HomePage() {
     placeholderData: (previous) => previous,
   });
 
-  useQuery({
+  const { data: collectionsResponse } = useQuery({
     queryKey: queryKeys.collections(),
     queryFn: ({ signal }) => api.get<Collection[]>('/collections', { signal }),
     staleTime: 5 * 60_000,
   });
 
+  const [minPriceInput, setMinPriceInput] = useState<string>(search.minPrice ?? '');
+  const [maxPriceInput, setMaxPriceInput] = useState<string>(search.maxPrice ?? '');
+
   const nfts = nftsResponse?.data?.data ?? [];
+  const pagination = nftsResponse?.data?.pagination;
+  const collections = collectionsResponse?.data ?? [];
+
+  const updateSearch = (patch: Record<string, unknown>) => {
+    navigate({
+      to: '/',
+      search: (prev: Record<string, unknown>) => ({ ...prev, ...patch }),
+    });
+  };
 
   return (
     <div className="container mx-auto px-4 py-8 mb-24">
@@ -65,7 +86,7 @@ export function HomePage() {
         <div className="lg:w-1/2 relative">
           <div className="absolute inset-0 bg-amber/20 blur-[100px] rounded-full mix-blend-screen pointer-events-none"></div>
           <div className="aspect-[4/3] rounded-2xl overflow-hidden bg-surface-dark border border-border/50 shadow-2xl relative z-10">
-            <img src="/src/assets/hero.png" alt="Hero" className="w-full h-full object-cover" onError={(e) => { e.currentTarget.src = "/src/assets/NFT Artwork 07.svg" }} />
+            <img src={artwork07} alt="Hero" className="w-full h-full object-cover" />
           </div>
         </div>
       </div>
@@ -76,37 +97,61 @@ export function HomePage() {
           <div>
             <h3 className="font-bold text-text-primary mb-6 tracking-wide">Coleções</h3>
             <ul className="space-y-4">
-              {[
-                { name: 'Arte digital', count: 83 },
-                { name: 'Fotografia', count: 12 },
-                { name: 'Música', count: 65 },
-                { name: 'Arte 3D', count: 39 },
-                { name: 'Colecionáveis', count: 23 },
-                { name: 'Generativa', count: 17 },
-                { name: 'Jogos', count: 98 },
-                { name: 'Assinaturas', count: 11 },
-                { name: 'Utilidade', count: 10 },
-              ].map(c => (
-                <li key={c.name} className="flex justify-between items-center text-sm">
-                  <span className="text-text-muted hover:text-amber cursor-pointer transition-colors">{c.name}</span>
-                  <span className="text-text-muted text-xs font-mono">({c.count})</span>
-                </li>
-              ))}
+              {collections.map((c) => {
+                const isActive = search.collection === c.id;
+                return (
+                  <li key={c.id} className="flex justify-between items-center text-sm">
+                    <button
+                      type="button"
+                      onClick={() => updateSearch({ collection: isActive ? undefined : c.id, page: 1 })}
+                      className={`text-left transition-colors ${isActive ? 'text-amber font-bold' : 'text-text-muted hover:text-amber'}`}
+                    >
+                      {c.name}
+                    </button>
+                    <span className="text-text-muted text-xs font-mono">({c.stats.totalItems})</span>
+                  </li>
+                );
+              })}
             </ul>
           </div>
 
           <div>
             <h3 className="font-bold text-text-primary mb-6 tracking-wide">Faixa de preço</h3>
-            <div className="space-y-4">
-              <div className="h-1 bg-border-soft rounded-full relative">
-                <div className="absolute left-0 w-3/4 h-full bg-amber rounded-full"></div>
-                <div className="absolute left-0 top-1/2 -translate-y-1/2 w-3 h-3 bg-amber rounded-full"></div>
-                <div className="absolute left-3/4 top-1/2 -translate-y-1/2 w-3 h-3 bg-amber rounded-full"></div>
+            <div className="space-y-3">
+              <div className="flex gap-2">
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  placeholder="Min ETH"
+                  aria-label="Preço mínimo"
+                  value={minPriceInput}
+                  onChange={(e) => setMinPriceInput(e.target.value)}
+                  className="w-1/2 h-8 bg-surface-card border border-border px-2 text-xs text-text-primary focus:outline-none focus:border-amber"
+                />
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  placeholder="Max ETH"
+                  aria-label="Preço máximo"
+                  value={maxPriceInput}
+                  onChange={(e) => setMaxPriceInput(e.target.value)}
+                  className="w-1/2 h-8 bg-surface-card border border-border px-2 text-xs text-text-primary focus:outline-none focus:border-amber"
+                />
               </div>
-              <div className="text-xs text-text-muted font-mono pt-2">
-                Preço: 0.01 - 12.50 ETH
-              </div>
-              <Button variant="outline" className="h-8 border-amber text-amber hover:bg-amber/10 w-24 text-xs font-bold">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() =>
+                  updateSearch({
+                    minPrice: minPriceInput.trim() || undefined,
+                    maxPrice: maxPriceInput.trim() || undefined,
+                    page: 1,
+                  })
+                }
+                className="h-8 border-amber text-amber hover:bg-amber/10 w-24 text-xs font-bold"
+              >
                 Aplicar
               </Button>
             </div>
@@ -125,7 +170,7 @@ export function HomePage() {
             <h3 className="text-amber font-bold tracking-widest text-sm mb-1 uppercase">NFT Em Destaque</h3>
             <p className="text-text-primary font-bold mb-6 text-sm">OFERTA LIMITADA</p>
             <div className="aspect-square rounded-lg overflow-hidden bg-background">
-              <img src="/src/assets/NFT Artwork 07.svg" alt="Destaque" className="w-full h-full object-cover" />
+              <img src={artwork07} alt="Destaque" className="w-full h-full object-cover" />
             </div>
           </div>
         </aside>
@@ -135,12 +180,30 @@ export function HomePage() {
           {/* Tabs and Sort */}
           <div className="flex flex-col sm:flex-row justify-between items-end border-b border-border-soft pb-2">
             <div className="flex gap-6 text-sm font-bold">
-              <button className="text-amber border-b-2 border-amber pb-2">Todos os NFTs</button>
-              <button className="text-text-muted hover:text-text-primary pb-2">Novos Lançamentos</button>
-              <button className="text-text-muted hover:text-text-primary pb-2">Em alta</button>
+              <button
+                type="button"
+                onClick={() => updateSearch({ sortBy: undefined, sortOrder: undefined, page: 1 })}
+                className={`pb-2 ${!search.sortBy || search.sortBy === 'createdAt' ? 'text-amber border-b-2 border-amber' : 'text-text-muted hover:text-text-primary'}`}
+              >
+                Todos os NFTs
+              </button>
+              <button
+                type="button"
+                onClick={() => updateSearch({ sortBy: 'price', sortOrder: 'asc', page: 1 })}
+                className={`pb-2 ${search.sortBy === 'price' ? 'text-amber border-b-2 border-amber' : 'text-text-muted hover:text-text-primary'}`}
+              >
+                Menor preço
+              </button>
+              <button
+                type="button"
+                onClick={() => updateSearch({ sortBy: 'popularity', sortOrder: 'desc', page: 1 })}
+                className={`pb-2 ${search.sortBy === 'popularity' ? 'text-amber border-b-2 border-amber' : 'text-text-muted hover:text-text-primary'}`}
+              >
+                Em alta
+              </button>
             </div>
             <div className="text-xs text-text-muted pb-2">
-              Ordenar por: Listados recentemente
+              Ordenar por: {search.sortBy === 'price' ? 'Menor preço' : search.sortBy === 'popularity' ? 'Popularidade' : 'Listados recentemente'}
             </div>
           </div>
 
@@ -166,7 +229,7 @@ export function HomePage() {
                       src={nft.imageUrl}
                       alt={nft.name}
                       className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-110"
-                      onError={(e) => { e.currentTarget.src = "/src/assets/NFT Artwork 03.svg" }}
+                      onError={(e) => { e.currentTarget.src = artwork03 }}
                     />
                     {/* Hover overlay gradient */}
                     <div className="absolute inset-0 bg-gradient-to-t from-ink/80 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
@@ -176,8 +239,8 @@ export function HomePage() {
                     <div className="flex items-center justify-between mt-1">
                       <div className="flex items-center gap-2">
                         <span className="text-amber font-bold text-sm tracking-tight">{formatETH(nft.price.amount)}</span>
-                        {nft.price.usdEquivalent && (
-                          <span className="text-text-muted text-xs font-medium">{nft.price.usdEquivalent.toString()} ETH</span>
+                        {nft.price.usdEquivalent !== undefined && (
+                          <span className="text-text-muted text-xs font-medium">{formatUSD(nft.price.usdEquivalent)}</span>
                         )}
                       </div>
                       <span className="text-text-muted text-[10px] uppercase font-bold tracking-wider opacity-0 group-hover:opacity-100 transition-opacity duration-300">
@@ -191,19 +254,40 @@ export function HomePage() {
           </div>
 
           {/* Pagination */}
-          <div className="flex justify-end gap-2 pt-4">
-            <button className="w-8 h-8 flex items-center justify-center rounded bg-amber text-ink font-bold text-sm">1</button>
-            <button className="w-8 h-8 flex items-center justify-center rounded border border-border-soft text-text-muted hover:text-white text-sm">2</button>
-            <button className="w-8 h-8 flex items-center justify-center rounded border border-border-soft text-text-muted hover:text-white text-sm">3</button>
-            <button className="w-8 h-8 flex items-center justify-center rounded border border-border-soft text-text-muted hover:text-white text-sm">4</button>
-            <button className="w-8 h-8 flex items-center justify-center rounded border border-border-soft text-text-muted hover:text-white text-sm">&gt;</button>
-          </div>
+          {pagination && pagination.totalPages > 1 && (
+            <div className="flex justify-end gap-2 pt-4">
+              {Array.from({ length: pagination.totalPages }, (_, i) => i + 1).map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => updateSearch({ page: p })}
+                  className={`w-8 h-8 flex items-center justify-center rounded text-sm ${
+                    p === pagination.page
+                      ? 'bg-amber text-ink font-bold'
+                      : 'border border-border-soft text-text-muted hover:text-white'
+                  }`}
+                >
+                  {p}
+                </button>
+              ))}
+              {pagination.hasNext && (
+                <button
+                  type="button"
+                  onClick={() => updateSearch({ page: pagination.page + 1 })}
+                  aria-label="Próxima página"
+                  className="w-8 h-8 flex items-center justify-center rounded border border-border-soft text-text-muted hover:text-white text-sm"
+                >
+                  &gt;
+                </button>
+              )}
+            </div>
+          )}
 
           {/* Banners */}
           <div className="grid md:grid-cols-2 gap-6 pt-16">
             <div className="bg-surface-card rounded-xl overflow-hidden border border-border-soft flex">
               <div className="w-1/3 bg-background">
-                <img src="/src/assets/NFT Collection Artwork 01.svg" className="w-full h-full object-cover" />
+                <img src={collection01} alt="Lançamentos gênesis" className="w-full h-full object-cover" />
               </div>
               <div className="w-2/3 p-6 flex flex-col justify-center">
                 <h3 className="font-bold text-text-primary mb-2">Lançamentos gênesis de edição limitada</h3>
@@ -213,7 +297,7 @@ export function HomePage() {
             </div>
             <div className="bg-surface-card rounded-xl overflow-hidden border border-border-soft flex">
               <div className="w-1/3 bg-background">
-                <img src="/src/assets/NFT Collection Artwork 06.svg" className="w-full h-full object-cover" />
+                <img src={collection06} alt="Arte digital selecionada" className="w-full h-full object-cover" />
               </div>
               <div className="w-2/3 p-6 flex flex-col justify-center">
                 <h3 className="font-bold text-text-primary mb-2">Arte digital selecionada e muito mais</h3>
@@ -230,14 +314,14 @@ export function HomePage() {
 
             <div className="grid grid-cols-1 md:grid-cols-4 gap-6 text-left">
               {[
-                { title: 'Como funciona a propriedade de NFTs', date: '12 de setembro', read: 'Leitura de 4 min', img: '/src/assets/NFT Artwork 08.svg' },
-                { title: '10 artistas digitais para acompanhar', date: '12 de outubro', read: 'Leitura de 2 min', img: '/src/assets/hero.png' },
-                { title: 'Raridade, atributos e procedência', date: '15 de outubro', read: 'Leitura de 3 min', img: '/src/assets/NFT Artwork 04.svg' },
-                { title: 'Como proteger sua carteira', date: '16 de outubro', read: 'Leitura de 5 min', img: '/src/assets/NFT Artwork 06.svg' }
+                { title: 'Como funciona a propriedade de NFTs', date: '12 de setembro', read: 'Leitura de 4 min', img: artwork08 },
+                { title: '10 artistas digitais para acompanhar', date: '12 de outubro', read: 'Leitura de 2 min', img: artwork07 },
+                { title: 'Raridade, atributos e procedência', date: '15 de outubro', read: 'Leitura de 3 min', img: artwork04 },
+                { title: 'Como proteger sua carteira', date: '16 de outubro', read: 'Leitura de 5 min', img: artwork06 }
               ].map((article, i) => (
                 <div key={i} className="group cursor-pointer">
                   <div className="aspect-[4/3] rounded-lg overflow-hidden border border-border-soft mb-4">
-                    <img src={article.img} className="w-full h-full object-cover transition-transform group-hover:scale-105" onError={(e) => { e.currentTarget.src = "/src/assets/Image.svg" }} />
+                    <img src={article.img} alt={article.title} className="w-full h-full object-cover transition-transform group-hover:scale-105" onError={(e) => { e.currentTarget.src = imageFallback }} />
                   </div>
                   <div className="text-[10px] text-text-muted mb-2 font-mono uppercase">{article.date} | {article.read}</div>
                   <h3 className="font-bold text-sm text-text-primary leading-tight mb-2 group-hover:text-amber transition-colors">{article.title}</h3>
